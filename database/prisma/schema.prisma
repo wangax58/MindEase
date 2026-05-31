@@ -1,0 +1,801 @@
+// =====================================================
+// MindEase 心晴 - Prisma Schema 定义
+// 版本: 1.0.0
+// 描述: AI心理健康平台数据库模型定义
+// =====================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =====================================================
+// 枚举定义
+// =====================================================
+
+enum UserStatus {
+  active
+  inactive
+  banned
+  pending
+}
+
+enum GenderType {
+  male
+  female
+  other
+  prefer_not_to_say
+}
+
+enum AssessmentType {
+  phq9
+  gad7
+  dass21
+  custom
+}
+
+enum RiskLevel {
+  none
+  mild
+  moderate
+  severe
+  critical
+}
+
+enum EmotionSource {
+  text
+  voice
+  image
+}
+
+enum SessionType {
+  ai
+  companion
+  cbt
+}
+
+enum SessionStatus {
+  active
+  ended
+  paused
+}
+
+enum MessageRole {
+  user
+  ai
+  system
+}
+
+enum PlanType {
+  cbt
+  mindfulness
+  behavioral
+  integrated
+}
+
+enum PlanStatus {
+  active
+  completed
+  paused
+  cancelled
+}
+
+enum CourseDifficulty {
+  beginner
+  intermediate
+  advanced
+}
+
+enum CounselorStatus {
+  available
+  busy
+  offline
+  vacation
+}
+
+enum AppointmentStatus {
+  pending
+  confirmed
+  completed
+  cancelled
+  no_show
+}
+
+enum AppointmentType {
+  video
+  voice
+  text
+}
+
+enum SubscriptionPlan {
+  free
+  basic
+  premium
+  enterprise
+}
+
+enum ArticleCategory {
+  mental_health
+  anxiety
+  depression
+  stress
+  relationships
+  self_growth
+  mindfulness
+  cbt
+}
+
+enum MeditationCategory {
+  sleep
+  focus
+  relaxation
+  anxiety
+  stress
+  morning
+  breathing
+  body_scan
+}
+
+// =====================================================
+// 用户相关模型
+// =====================================================
+
+model User {
+  id                  String         @id @default(uuid())
+  phone               String?        @unique
+  email               String?        @unique
+  passwordHash         String         @map("password_hash")
+  nickname            String?
+  avatarUrl           String?        @map("avatar_url")
+  status              UserStatus     @default(pending)
+  lastLoginAt         DateTime?      @map("last_login_at")
+  loginCount          Int            @default(0) @map("login_count")
+  preferredLanguage   String         @default("zh-CN") @map("preferred_language")
+  timezone            String         @default("Asia/Shanghai")
+  notificationEnabled Boolean        @default(true) @map("notification_enabled")
+  crisisContactName   String?        @map("crisis_contact_name")
+  crisisContactPhone  String?        @map("crisis_contact_phone")
+  createdAt           DateTime       @default(now()) @map("created_at")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
+  deletedAt           DateTime?      @map("deleted_at")
+
+  // Relations
+  profile             UserProfile?
+  assessments         Assessment[]
+  emotionRecords      EmotionRecord[]
+  chatSessions        ChatSession[]
+  interventionPlans   InterventionPlan[]
+  courseProgress      UserCourseProgress[]
+  appointments        Appointment[]         @relation("UserAppointments")
+  appointmentsAsCounselor Appointment[]     @relation("CounselorAppointments")
+  enterpriseEmployees EnterpriseEmployee[]
+  articles            Article[]             @relation("UserArticles")
+  articleLikes        ArticleLike[]
+  userMeditations     UserMeditation[]
+  moodEntries         MoodEntry[]
+  journalEntries      JournalEntry[]
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+  counselorProfile    Counselor?
+
+  @@map("users")
+}
+
+model UserProfile {
+  id                  String      @id @default(uuid())
+  userId              String      @unique @map("user_id")
+  ageRange            String?     @map("age_range")
+  gender              GenderType  @default(prefer_not_to_say)
+  occupation          String?
+  educationLevel      String?     @map("education_level")
+  maritalStatus       String?     @map("marital_status")
+  initialPhq9Score   Int?        @map("initial_phq9_score")
+  initialGad7Score   Int?        @map("initial_gad7_score")
+  currentPhq9Score   Int?        @map("current_phq9_score")
+  currentGad7Score   Int?        @map("current_gad7_score")
+  therapyHistory      String?     @map("therapy_history")
+  medicalHistory      String?     @map("medical_history")
+  goals               String[]
+  preferences         Json        @default("{}")
+  createdAt           DateTime    @default(now()) @map("created_at")
+  updatedAt           DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  user                User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+// =====================================================
+// 评估相关模型
+// =====================================================
+
+model Assessment {
+  id                    String          @id @default(uuid())
+  userId                String          @map("user_id")
+  type                  AssessmentType
+  answers               Json
+  score                 Int
+  riskLevel             RiskLevel       @default(none) @map("risk_level")
+  aiAnalysis            String?         @map("ai_analysis")
+  recommendations       Json            @default("[]")
+  isSharedWithCounselor Boolean         @default(false) @map("is_shared_with_counselor")
+  createdAt             DateTime        @default(now()) @map("created_at")
+
+  // Relations
+  user                  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([type])
+  @@index([riskLevel])
+  @@index([createdAt])
+  @@map("assessments")
+}
+
+// =====================================================
+// 情绪记录模型
+// =====================================================
+
+model EmotionRecord {
+  id              String        @id @default(uuid())
+  userId          String        @map("user_id")
+  emotionTag      String        @map("emotion_tag")
+  confidence      Decimal?      @db.Decimal(5, 4)
+  source          EmotionSource @default(text)
+  content         String?
+  keywords        Json          @default("[]")
+  sentimentScore  Decimal?      @map("sentiment_score") @db.Decimal(4, 3)
+  intensity       Int?
+  context         Json          @default("{}")
+  createdAt       DateTime      @default(now()) @map("created_at")
+
+  // Relations
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([emotionTag])
+  @@index([createdAt])
+  @@map("emotion_records")
+}
+
+// =====================================================
+// 聊天相关模型
+// =====================================================
+
+model ChatSession {
+  id              String        @id @default(uuid())
+  userId          String        @map("user_id")
+  sessionType     SessionType   @default(ai) @map("session_type")
+  status          SessionStatus @default(active)
+  title           String?
+  summary         String?
+  emotionSummary  Json          @default("{}") @map("emotion_summary")
+  messageCount    Int           @default(0) @map("message_count")
+  startedAt       DateTime      @default(now()) @map("started_at")
+  endedAt         DateTime?     @map("ended_at")
+  lastMessageAt   DateTime?     @map("last_message_at")
+
+  // Relations
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages        ChatMessage[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([startedAt])
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id                String      @id @default(uuid())
+  sessionId         String      @map("session_id")
+  role              MessageRole
+  content           String
+  emotionTag        String?     @map("emotion_tag")
+  emotionConfidence Decimal?    @map("emotion_confidence") @db.Decimal(5, 4)
+  isCrisis          Boolean     @default(false) @map("is_crisis")
+  crisisLevel       RiskLevel?  @map("crisis_level")
+  intentDetected    String?     @map("intent_detected")
+  responseTimeMs    Int?        @map("response_time_ms")
+  tokensUsed        Int?        @map("tokens_used")
+  feedbackRating    Int?
+  feedbackComment   String?     @map("feedback_comment")
+  createdAt         DateTime    @default(now()) @map("created_at")
+
+  // Relations
+  session           ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([isCrisis])
+  @@index([createdAt])
+  @@map("chat_messages")
+}
+
+// =====================================================
+// 干预计划相关模型
+// =====================================================
+
+model InterventionPlan {
+  id                  String      @id @default(uuid())
+  userId              String      @map("user_id")
+  planType            PlanType    @map("plan_type")
+  title               String
+  description         String?
+  content             Json        @default("{}")
+  goals               Json        @default("[]")
+  milestones          Json        @default("[]")
+  status              PlanStatus  @default(active)
+  progressPercentage  Int         @default(0) @map("progress_percentage")
+  startedAt           DateTime    @default(now()) @map("started_at")
+  completedAt         DateTime?   @map("completed_at")
+  createdAt           DateTime    @default(now()) @map("created_at")
+  updatedAt           DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  user                User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks               InterventionTask[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([planType])
+  @@map("intervention_plans")
+}
+
+model InterventionTask {
+  id                String    @id @default(uuid())
+  planId            String    @map("plan_id")
+  title             String
+  description       String?
+  taskType          String    @map("task_type")
+  content           Json      @default("{}")
+  orderIndex        Int       @map("order_index")
+  isRequired        Boolean   @default(true) @map("is_required")
+  estimatedMinutes  Int?      @map("estimated_minutes")
+  status            String    @default("pending")
+  completedAt       DateTime? @map("completed_at")
+  userFeedback      String?   @map("user_feedback")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  plan              InterventionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId])
+  @@index([status])
+  @@map("intervention_tasks")
+}
+
+// =====================================================
+// CBT课程相关模型
+// =====================================================
+
+model CbtCourse {
+  id                  String            @id @default(uuid())
+  title               String
+  description         String?
+  modules             Json
+  totalModules        Int               @default(0) @map("total_modules")
+  durationMinutes     Int               @map("duration_minutes")
+  difficulty          CourseDifficulty  @default(beginner)
+  targetAudience      String[]          @map("target_audience")
+  prerequisites       String[]
+  learningObjectives  Json              @default("[]") @map("learning_objectives")
+  coverImageUrl       String?           @map("cover_image_url")
+  isPublished         Boolean           @default(false) @map("is_published")
+  enrollmentCount     Int               @default(0) @map("enrollment_count")
+  completionCount     Int               @default(0) @map("completion_count")
+  averageRating       Decimal           @default(0.00) @map("average_rating") @db.Decimal(3, 2)
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
+
+  // Relations
+  userProgress        UserCourseProgress[]
+
+  @@index([difficulty])
+  @@index([isPublished])
+  @@index([createdAt])
+  @@map("cbt_courses")
+}
+
+model UserCourseProgress {
+  id                  String    @id @default(uuid())
+  userId              String    @map("user_id")
+  courseId            String    @map("course_id")
+  currentModule       Int       @default(0) @map("current_module")
+  currentLesson       Int       @default(0) @map("current_lesson")
+  progressPercentage  Int       @default(0) @map("progress_percentage")
+  timeSpentMinutes    Int       @default(0) @map("time_spent_minutes")
+  isCompleted         Boolean   @default(false) @map("is_completed")
+  completedAt         DateTime? @map("completed_at")
+  notes               String?
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course              CbtCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@index([courseId])
+  @@index([isCompleted])
+  @@map("user_course_progress")
+}
+
+// =====================================================
+// 咨询师相关模型
+// =====================================================
+
+model Counselor {
+  id                    String            @id @default(uuid())
+  userId                String?           @unique @map("user_id")
+  name                  String
+  avatarUrl             String?           @map("avatar_url")
+  specialty             String[]
+  credentials           Json
+  bio                   String?
+  educationBackground   String?           @map("education_background")
+  certifications        String[]
+  yearsOfExperience     Int               @default(0) @map("years_of_experience")
+  rating                Decimal           @default(0.00) @db.Decimal(3, 2)
+  reviewCount           Int               @default(0) @map("review_count")
+  consultationCount     Int               @default(0) @map("consultation_count")
+  hourlyRate            Decimal           @map("hourly_rate") @db.Decimal(10, 2)
+  availableSlots        Json              @default("[]") @map("available_slots")
+  status                CounselorStatus  @default(offline)
+  languages             String[]          @default(["中文"])
+  introductionVideoUrl  String?           @map("introduction_video_url")
+  isVerified            Boolean           @default(false) @map("is_verified")
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @updatedAt @map("updated_at")
+
+  // Relations
+  user                  User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  reviews               CounselorReview[]
+  appointments          Appointment[]     @relation("CounselorAppointments")
+
+  @@index([status])
+  @@index([rating])
+  @@index([isVerified])
+  @@map("counselors")
+}
+
+model CounselorReview {
+  id            String    @id @default(uuid())
+  counselorId   String    @map("counselor_id")
+  userId        String    @map("user_id")
+  appointmentId String?  @map("appointment_id")
+  rating        Int
+  content       String?
+  isAnonymous   Boolean   @default(false) @map("is_anonymous")
+  isVerified    Boolean   @default(false) @map("is_verified")
+  helpfulCount  Int       @default(0) @map("helpful_count")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  counselor     Counselor @relation(fields: [counselorId], references: [id], onDelete: Cascade)
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, appointmentId])
+  @@index([counselorId])
+  @@index([rating])
+  @@map("counselor_reviews")
+}
+
+// =====================================================
+// 预约相关模型
+// =====================================================
+
+model Appointment {
+  id                String              @id @default(uuid())
+  userId            String              @map("user_id")
+  counselorId       String              @map("counselor_id")
+  scheduledTime     DateTime            @map("scheduled_time")
+  durationMinutes   Int                 @default(50) @map("duration_minutes")
+  status            AppointmentStatus   @default(pending)
+  type              AppointmentType     @default(video)
+  notes             String?
+  userConcern       String?             @map("user_concern")
+  counselorNotes    String?             @map("counselor_notes")
+  meetingUrl        String?             @map("meeting_url")
+  recordingUrl      String?             @map("recording_url")
+  isEmergency       Boolean             @default(false) @map("is_emergency")
+  cancellationReason String?            @map("cancellation_reason")
+  cancelledAt       DateTime?           @map("cancelled_at")
+  cancelledBy       String?             @map("cancelled_by")
+  reminderSent      Boolean             @default(false) @map("reminder_sent")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  user              User                @relation("UserAppointments", fields: [userId], references: [id], onDelete: Cascade)
+  counselor         Counselor           @relation("CounselorAppointments", fields: [counselorId], references: [id], onDelete: Cascade)
+  review            CounselorReview?
+
+  @@index([userId])
+  @@index([counselorId])
+  @@index([status])
+  @@index([scheduledTime])
+  @@map("appointments")
+}
+
+// =====================================================
+// 企业相关模型
+// =====================================================
+
+model Enterprise {
+  id                    String            @id @default(uuid())
+  name                  String
+  logoUrl               String?           @map("logo_url")
+  contactPerson         String            @map("contact_person")
+  contactEmail          String            @map("contact_email")
+  contactPhone          String?           @map("contact_phone")
+  address               String?
+  subscriptionPlan      SubscriptionPlan  @default(free) @map("subscription_plan")
+  subscriptionStartDate DateTime?         @map("subscription_start_date")
+  subscriptionEndDate   DateTime?         @map("subscription_end_date")
+  maxEmployees          Int               @default(100) @map("max_employees")
+  employeeCount         Int               @default(0) @map("employee_count")
+  featuresEnabled       Json              @default("{}") @map("features_enabled")
+  settings              Json              @default("{}")
+  isActive              Boolean           @default(true) @map("is_active")
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @updatedAt @map("updated_at")
+
+  // Relations
+  employees             EnterpriseEmployee[]
+
+  @@index([subscriptionPlan])
+  @@index([isActive])
+  @@map("enterprises")
+}
+
+model EnterpriseEmployee {
+  id            String    @id @default(uuid())
+  enterpriseId  String    @map("enterprise_id")
+  userId        String    @map("user_id")
+  employeeId    String?   @map("employee_id")
+  department    String?
+  position      String?
+  isAdmin       Boolean   @default(false) @map("is_admin")
+  joinedAt      DateTime  @default(now()) @map("joined_at")
+  leftAt        DateTime? @map("left_at")
+
+  // Relations
+  enterprise    Enterprise @relation(fields: [enterpriseId], references: [id], onDelete: Cascade)
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([enterpriseId, userId])
+  @@index([enterpriseId])
+  @@index([userId])
+  @@index([department])
+  @@map("enterprise_employees")
+}
+
+// =====================================================
+// 内容相关模型
+// =====================================================
+
+model Article {
+  id                    String            @id @default(uuid())
+  title                 String
+  summary               String?
+  content               String
+  category              ArticleCategory
+  author                String?
+  authorId              String?           @map("author_id")
+  tags                  Json              @default("[]")
+  coverImageUrl         String?           @map("cover_image_url")
+  isPublished           Boolean           @default(false) @map("is_published")
+  publishedAt           DateTime?         @map("published_at")
+  views                 Int               @default(0)
+  likes                 Int               @default(0)
+  shares                Int               @default(0)
+  readingTimeMinutes    Int?              @map("reading_time_minutes")
+  seoKeywords           String[]          @map("seo_keywords")
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @updatedAt @map("updated_at")
+
+  // Relations
+  authorUser            User?             @relation("UserArticles", fields: [authorId], references: [id], onDelete: SetNull)
+  articleLikes          ArticleLike[]
+
+  @@index([category])
+  @@index([isPublished])
+  @@index([publishedAt])
+  @@index([views])
+  @@map("articles")
+}
+
+model ArticleLike {
+  id          String    @id @default(uuid())
+  articleId   String    @map("article_id")
+  userId      String    @map("user_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  article     Article   @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([articleId, userId])
+  @@index([articleId])
+  @@index([userId])
+  @@map("article_likes")
+}
+
+// =====================================================
+// 冥想相关模型
+// =====================================================
+
+model Meditation {
+  id                  String              @id @default(uuid())
+  title               String
+  description         String?
+  audioUrl            String              @map("audio_url")
+  previewUrl          String?             @map("preview_url")
+  durationMinutes     Int                 @map("duration_minutes")
+  category            MeditationCategory
+  instructor          String?
+  instructorId        String?             @map("instructor_id")
+  coverImageUrl       String?             @map("cover_image_url")
+  backgroundMusicUrl  String?             @map("background_music_url")
+  transcript          String?
+  isPremium           Boolean             @default(false) @map("is_premium")
+  isPublished         Boolean             @default(false) @map("is_published")
+  playCount           Int                 @default(0) @map("play_count")
+  favoriteCount       Int                 @default(0) @map("favorite_count")
+  averageRating       Decimal             @default(0.00) @map("average_rating") @db.Decimal(3, 2)
+  tags                Json                @default("[]")
+  createdAt           DateTime            @default(now()) @map("created_at")
+  updatedAt           DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  userMeditations     UserMeditation[]
+
+  @@index([category])
+  @@index([isPublished])
+  @@index([isPremium])
+  @@index([playCount])
+  @@map("meditations")
+}
+
+model UserMeditation {
+  id              String      @id @default(uuid())
+  userId          String      @map("user_id")
+  meditationId    String      @map("meditation_id")
+  durationSeconds Int         @map("duration_seconds")
+  completed       Boolean     @default(false)
+  moodBefore      Int?
+  moodAfter       Int?
+  notes           String?
+  createdAt       DateTime    @default(now()) @map("created_at")
+
+  // Relations
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  meditation      Meditation  @relation(fields: [meditationId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([meditationId])
+  @@index([createdAt])
+  @@map("user_meditations")
+}
+
+// =====================================================
+// 心情记录模型
+// =====================================================
+
+model MoodEntry {
+  id              String    @id @default(uuid())
+  userId          String    @map("user_id")
+  moodLevel       Int       @map("mood_level")
+  moodTags        Json      @default("[]") @map("mood_tags")
+  notes           String?
+  location        String?
+  weather         String?
+  activities      Json      @default("[]")
+  sleepHours      Decimal?  @map("sleep_hours") @db.Decimal(4, 1)
+  exerciseMinutes Int?      @map("exercise_minutes")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([moodLevel])
+  @@index([createdAt])
+  @@map("mood_entries")
+}
+
+// =====================================================
+// 日记模型
+// =====================================================
+
+model JournalEntry {
+  id                String    @id @default(uuid())
+  userId            String    @map("user_id")
+  title             String?
+  content           String
+  emotionAnalysis   Json      @default("{}") @map("emotion_analysis")
+  aiInsights        String?   @map("ai_insights")
+  isPrivate         Boolean   @default(true) @map("is_private")
+  isFavorite        Boolean   @default(false) @map("is_favorite")
+  tags              Json      @default("[]")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isFavorite])
+  @@index([createdAt])
+  @@map("journal_entries")
+}
+
+// =====================================================
+// 通知模型
+// =====================================================
+
+model Notification {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  type        String
+  title       String
+  content     String?
+  data        Json      @default("{}")
+  isRead      Boolean   @default(false) @map("is_read")
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+  @@index([type])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+// =====================================================
+// 系统配置模型
+// =====================================================
+
+model SystemConfig {
+  id          String    @id @default(uuid())
+  key         String    @unique
+  value       Json
+  description String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@map("system_configs")
+}
+
+// =====================================================
+// 审计日志模型
+// =====================================================
+
+model AuditLog {
+  id          String    @id @default(uuid())
+  userId      String?   @map("user_id")
+  action      String
+  entityType  String    @map("entity_type")
+  entityId    String?   @map("entity_id")
+  oldValues   Json?     @map("old_values")
+  newValues   Json?     @map("new_values")
+  ipAddress   String?   @map("ip_address")
+  userAgent   String?   @map("user_agent")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

@@ -1,0 +1,247 @@
+version: '3.8'
+
+services:
+  # 数据库
+  postgres:
+    image: postgres:15-alpine
+    container_name: mindease-postgres
+    environment:
+      POSTGRES_USER: mindease
+      POSTGRES_PASSWORD: mindease123
+      POSTGRES_DB: mindease
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d
+    networks:
+      - mindease-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mindease -d mindease"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: mindease-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - mindease-network
+
+  elasticsearch:
+    image: elasticsearch:8.11.0
+    container_name: mindease-es
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    networks:
+      - mindease-network
+
+  # API网关
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+      dockerfile: Dockerfile
+    container_name: mindease-gateway
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - USER_SERVICE_URL=http://user-service:3001
+      - ASSESSMENT_SERVICE_URL=http://assessment-service:8001
+      - INTERVENTION_SERVICE_URL=http://intervention-service:8002
+      - COUNSELING_SERVICE_URL=http://counseling-service:3004
+      # - EAP_SERVICE_URL=http://eap-service:3005
+      - CONTENT_SERVICE_URL=http://content-service:3006
+      - JWT_SECRET=mindease-secret-key-2024
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - redis
+      - user-service
+      - assessment-service
+      - intervention-service
+    networks:
+      - mindease-network
+
+  # 用户服务
+  user-service:
+    build:
+      context: ./services/user-service
+      dockerfile: Dockerfile
+    container_name: mindease-user
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=development
+      - PORT=3001
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=mindease
+      - DB_PASSWORD=mindease123
+      - DB_DATABASE=mindease
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=mindease-secret-key-2024
+      - JWT_EXPIRES_IN=2h
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - mindease-network
+
+  # AI评估服务 (Python)
+  assessment-service:
+    build:
+      context: ./services/assessment-service
+      dockerfile: Dockerfile
+    container_name: mindease-assessment
+    ports:
+      - "8001:8001"
+    environment:
+      - ENVIRONMENT=development
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=mindease
+      - DB_PASSWORD=mindease123
+      - DB_DATABASE=mindease
+      - DATABASE_URL=postgresql://mindease:mindease123@postgres:5432/mindease
+      - REDIS_URL=redis://redis:6379
+      - AI_MODEL_API_KEY=${AI_MODEL_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - mindease-network
+
+  # AI干预服务 (Python)
+  intervention-service:
+    build:
+      context: ./services/intervention-service
+      dockerfile: Dockerfile
+    container_name: mindease-intervention
+    ports:
+      - "8002:8002"
+    environment:
+      - ENVIRONMENT=development
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=mindease
+      - DB_PASSWORD=mindease123
+      - DB_DATABASE=mindease
+      - DATABASE_URL=postgresql://mindease:mindease123@postgres:5432/mindease
+      - REDIS_URL=redis://redis:6379
+      - AI_MODEL_API_KEY=${AI_MODEL_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - mindease-network
+
+  # 咨询预约服务
+  counseling-service:
+    build:
+      context: ./services/counseling-service
+      dockerfile: Dockerfile
+    container_name: mindease-counseling
+    ports:
+      - "3004:3004"
+    environment:
+      - NODE_ENV=development
+      - PORT=3004
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=mindease
+      - DB_PASSWORD=mindease123
+      - DB_DATABASE=mindease
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - mindease-network
+
+  # 企业EAP服务 (暂时禁用，目录不存在)
+  # eap-service:
+  #   build:
+  #     context: ./services/eap-service
+  #     dockerfile: Dockerfile
+  #   container_name: mindease-eap
+  #   ports:
+  #     - "3005:3005"
+  #   environment:
+  #     - NODE_ENV=development
+  #     - PORT=3005
+  #     - DATABASE_URL=postgresql://mindease:mindease123@postgres:5432/mindease
+  #     - REDIS_URL=redis://redis:6379
+  #   depends_on:
+  #     - postgres
+  #     - redis
+  #   networks:
+  #     - mindease-network
+
+  # 内容服务
+  content-service:
+    build:
+      context: ./services/content-service
+      dockerfile: Dockerfile
+    container_name: mindease-content
+    ports:
+      - "3006:3006"
+    environment:
+      - NODE_ENV=development
+      - PORT=3006
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=mindease
+      - DB_PASSWORD=mindease123
+      - DB_DATABASE=mindease
+      - REDIS_URL=redis://redis:6379
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      elasticsearch:
+        condition: service_started
+    networks:
+      - mindease-network
+
+  # 前端
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: mindease-frontend
+    ports:
+      - "3007:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:3000/api/v1
+    networks:
+      - mindease-network
+
+volumes:
+  postgres_data:
+  redis_data:
+  es_data:
+
+networks:
+  mindease-network:
+    driver: bridge

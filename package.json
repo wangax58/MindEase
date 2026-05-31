@@ -1,0 +1,38 @@
+{
+  "name": "mindease-platform",
+  "version": "1.0.0",
+  "description": "AI心理健康数字疗法平台 - 心晴 MindEase",
+  "private": true,
+  "workspaces": [
+    "services/*",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "docker-compose up -d && npm run dev:services",
+    "dev:services": "concurrently \"npm run dev:user\" \"npm run dev:assessment\" \"npm run dev:intervention\" \"npm run dev:counseling\" \"npm run dev:content\" \"npm run dev:gateway\"",
+    "dev:user": "cd services/user-service && npm run dev",
+    "dev:assessment": "cd services/assessment-service && npm run dev",
+    "dev:intervention": "cd services/intervention-service && python -m uvicorn main:app --reload --port 8001",
+    "dev:counseling": "cd services/counseling-service && npm run dev",
+    "dev:content": "cd services/content-service && npm run dev",
+    "dev:gateway": "cd services/api-gateway && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces",
+    "db:migrate": "cd database && npx prisma migrate dev",
+    "db:generate": "cd database && npx prisma generate",
+    "db:seed": "cd database && npx prisma db seed",
+    "lint": "eslint . --ext .ts,.tsx,.js,.jsx",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\""
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "@types/node": "^20.10.0",
+    "typescript": "^5.3.3",
+    "eslint": "^8.56.0",
+    "prettier": "^3.1.1"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
